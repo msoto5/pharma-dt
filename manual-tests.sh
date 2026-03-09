@@ -2,10 +2,14 @@
 set -x
 set -o pipefail
 
-# pharma-dt-platform manual tests
+# pharma-dt manual tests
 #
 # Requirements:
-# - Mongodb contains port exposed (uncomment that line)
+# - .env file exists with all variables set (copy from .env.example)
+# - NODE_ENV=development in .env (auto-approves registrations)
+# - Docker Engine + Docker Compose v2
+# - jq installed (sudo apt install jq)
+# - curl installed
 
 pause() {
   { set +x; } 2>/dev/null

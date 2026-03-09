@@ -7,10 +7,8 @@
 **Date:** 4 March 2026  
 
 > [!NOTE]
-> - The markdown diagrams should be changed to images of the corresponding `.mmd` files in the `./diagrams/` folder.
-
-> [!WARNING]
-> - Backward compatibility of device signing telemetry should be deleted (now signing is optional)
+> For Mermaid diagram rendering, see the `.mmd` files in the [diagrams/](./diagrams/) folder.
+> GitHub renders `.mmd` files natively.
 
 ---
 
@@ -42,7 +40,7 @@
     - [End-to-End IoT Test](#end-to-end-iot-test)
   - [5. Implemented Security Measures](#5-implemented-security-measures)
   - [6. Testing Coverage](#6-testing-coverage)
-    - [Unit and Integration Tests (114 test cases)](#unit-and-integration-tests-114-test-cases)
+    - [Unit and Integration Tests (119 test cases)](#unit-and-integration-tests-119-test-cases)
     - [E2E Docker Tests (22 assertions)](#e2e-docker-tests-22-assertions)
     - [Manual Test Script (14 sections)](#manual-test-script-14-sections)
   - [7. Environment Variables](#7-environment-variables)
@@ -191,7 +189,7 @@ MANUFACTURED ──▶ DISTRIBUTION ──▶ WAREHOUSE ──▶ PHARMACY ─�
 **Authentication:**
 - JWT-based stateless authentication (jsonwebtoken v9)
 - Bcrypt password hashing with 10 salt rounds (bcryptjs v3)
-- 24-hour token expiry (configurable via `JWT_EXPIRES_IN`)
+- 1-hour token expiry (configurable via `JWT_EXPIRES_IN`)
 - Bearer token scheme in `Authorization` header
 
 **Participant data model:**
@@ -265,9 +263,9 @@ Sensor ──MQTT──▶ Mosquitto ──subscribe──▶ Node-RED ──RES
 
 **MQTT Authentication and ACL:**
 - No anonymous access
-- Two authenticated users: `nodered` (bridge) and `sensor_sim` (devices)
+- Two authenticated users: `nodered` (bridge) and `gateway` (devices)
 - Topic-level ACL restrictions:
-  - `sensor_sim`: write `pharma/telemetry/#`, read `pharma/alerts/#`
+  - `gateway`: write `pharma/telemetry/#`, read `pharma/alerts/#`
   - `nodered`: read `pharma/telemetry/#`, write `pharma/alerts/#`
 
 **Node-RED bridge flow:**
@@ -669,15 +667,15 @@ docker compose logs -f nodered
 
 ## 6. Testing Coverage
 
-### Unit and Integration Tests (114 test cases)
+### Unit and Integration Tests (119 test cases)
 
 | Test Suite | Cases | Covers |
 |------------|-------|--------|
-| `stateMachine.test.ts` | ~33 | All valid transitions, all invalid transitions, terminal state detection |
-| `auth.test.ts` | 9 | Registration, login, duplicate email, JWT middleware, health check |
-| `auditService.test.ts` | 6 | Hash chain creation, sequential chaining, tamper detection |
-| `crypto.test.ts` | 13 | Ed25519 + ECDSA key generation, sign/verify, hybrid signing, mixed algorithms, tamper rejection |
-| `lifecycle.test.ts` | 53 | Full E2E lifecycle, telemetry (normal + breach), device management (register/activate/suspend/revoke/rotate), signed telemetry verification, provenance, invalidation, batch recall |
+| `stateMachine.test.ts` | 33 | All valid transitions, all invalid transitions, terminal state detection |
+| `auth.test.ts` | 11 | Registration, login, password complexity, duplicate email, JWT middleware, health check |
+| `auditService.test.ts` | 6 | HMAC hash chain creation, sequential chaining, tamper detection |
+| `crypto.test.ts` | 14 | Ed25519 + ECDSA key generation, sign/verify, gateway signing flows, tamper rejection |
+| `lifecycle.test.ts` | 55 | Full E2E lifecycle, telemetry (normal + breach), device management, gateway-signed telemetry, org-scoped provenance, invalidation, batch recall |
 
 **Test infrastructure:** Jest 30 + ts-jest + Supertest + mongodb-memory-server (in-memory MongoDB for isolation)
 
@@ -696,8 +694,8 @@ docker compose logs -f nodered
 
 ### Manual Test Script (14 sections)
 
-`maual-tests.sh` — Interactive script testing the full platform lifecycle through REST API calls covering:
-registration, login, medicine initialization, custody transfers, telemetry, provenance, invalidation, batch recall, breach auto-invalidation, and authentication edge cases.
+`manual-tests.sh` — Interactive script testing the full platform lifecycle through REST API calls covering:
+registration, login, medicine initialization, custody transfers, gateway registration & signing, telemetry (signed + unsigned), provenance, invalidation, batch recall, breach auto-invalidation, and authentication edge cases.
 
 ---
 
@@ -712,11 +710,14 @@ registration, login, medicine initialization, custody transfers, telemetry, prov
 | `MONGO_APP_USERNAME` | No | `pharma_app` | MongoDB application user |
 | `MONGO_APP_PASSWORD` | Yes | — | MongoDB application password |
 | `MONGO_DB_NAME` | No | `pharma-dt` | MongoDB database name |
-| `JWT_SECRET` | Yes | — | JWT signing secret (min 32 chars recommended) |
-| `JWT_EXPIRES_IN` | No | `24h` | JWT token time-to-live |
+| `JWT_SECRET` | Yes | — | JWT signing secret (min 32 chars enforced in production) |
+| `JWT_EXPIRES_IN` | No | `1h` | JWT token time-to-live |
+| `ALLOWED_ORIGINS` | No | `http://localhost:8080,http://localhost:3000` | CORS allowed origins (comma-separated) |
+| `AUDIT_HMAC_KEY` | Yes | — | HMAC key for audit trail hash chain (64 hex chars) |
+| `REQUIRE_TELEMETRY_SIGNATURES` | No | `false` | Require gateway cryptographic signatures on telemetry |
 | `MQTT_PORT` | No | `1883` | Mosquitto MQTT port |
 | `MQTT_NODERED_PASSWORD` | Yes | — | MQTT password for Node-RED bridge user |
-| `MQTT_SENSOR_PASSWORD` | Yes | — | MQTT password for sensor simulator user |
+| `MQTT_GATEWAY_PASSWORD` | Yes | — | MQTT password for gateway user |
 | `NODERED_PORT` | No | `1880` | Node-RED port |
 | `NODERED_API_EMAIL` | No | `nodered-svc@pharma-dt.local` | Node-RED service account email |
 | `NODERED_API_PASSWORD` | Yes | — | Node-RED service account password |
@@ -740,7 +741,7 @@ pharma-dt-platform/
 ├── bootstrap.sh                 # Node-RED service account setup
 ├── sensor-simulator.sh          # MQTT IoT sensor simulator
 ├── e2e-signed-telemetry.sh      # 22 E2E hybrid signing tests
-├── maual-tests.sh               # Interactive manual test script
+├── manual-tests.sh              # Interactive manual test script
 ├── populate-iot.sh              # Full IoT pipeline setup
 ├── crypto-cli.js                # Cryptographic key/signing CLI
 │
@@ -761,8 +762,8 @@ pharma-dt-platform/
 │   │   └── AuditLog.ts          # Hash-chained audit entry
 │   ├── services/
 │   │   ├── StateMachine.ts      # Deterministic state transitions
-│   │   ├── AuditService.ts      # SHA-256 hash chain management
-│   │   └── CryptoService.ts     # Ed25519/ECDSA hybrid signing
+│   │   ├── AuditService.ts      # HMAC-SHA-256 hash chain management
+│   │   └── CryptoService.ts     # Ed25519/ECDSA gateway signing
 │   ├── validators/
 │   │   ├── authSchemas.ts       # Auth Zod schemas
 │   │   ├── medicineSchemas.ts   # Medicine init schema
@@ -788,11 +789,11 @@ pharma-dt-platform/
 │       └── gateway.ts
 │
 ├── tests/
-│   ├── auth.test.ts             # 9 tests
-│   ├── lifecycle.test.ts        # 53 tests
-│   ├── stateMachine.test.ts     # ~33 tests
+│   ├── auth.test.ts             # 11 tests
+│   ├── lifecycle.test.ts        # 55 tests
+│   ├── stateMachine.test.ts     # 33 tests
 │   ├── auditService.test.ts     # 6 tests
-│   └── crypto.test.ts           # 13 tests
+│   └── crypto.test.ts           # 14 tests
 │
 ├── frontend/
 │   ├── Dockerfile               # Nginx multi-stage build
@@ -850,8 +851,8 @@ pharma-dt-platform/
 ### 1. Clone and configure
 
 ```bash
-git clone <repository-url>
-cd pharma-dt-platform
+git clone git@github.com:Telecom-Sud-Paris/pharma-dt.git
+cd pharma-dt
 cp .env.example .env
 # Edit .env with your secrets (JWT_SECRET, passwords, etc.)
 ```
@@ -894,7 +895,7 @@ npm test
 ./e2e-signed-telemetry.sh
 
 # Interactive manual tests
-./maual-tests.sh
+./manual-tests.sh
 ```
 
 ## 11. Troubleshooting
