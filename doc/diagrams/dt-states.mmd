@@ -1,0 +1,20 @@
+---
+title: Digital Twin States & Transitions
+---
+%%{init: {'theme': 'default'}}%%
+graph TD
+    %% Main Horizontal Flow
+    M[MANUFACTURED] --> D1[DISTRIBUTION]
+    D1 --> W[WAREHOUSE]
+    W --> Ph[PHARMACY]
+    Ph --> Pa[PATIENT<br/>terminal]
+
+    %% Distribution Sub-flow
+    D1 --> D2[DISTRIBUTION]
+    D2 --> W
+
+    %% Vertical Flows to Invalidation
+    M --> Inv[INVALIDATED<br/>terminal]
+    D2 --> Inv
+    W --> Inv
+    Ph --> Inv

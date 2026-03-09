@@ -1,0 +1,51 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Environment (NEVER commit secrets)
+.env
+.env.local
+.env.production
+
+# Source maps
+*.js.map
+
+# Coverage
+coverage/
+
+# Docker volumes
+mongo_data/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+# Environment (NEVER commit secrets)
+.env
+.env.local
+.env.production
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker volumes
+mongo_data/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Coverage
+coverage/
+# Sensor signing keys (generated at runtime)
+.sensor-keys/

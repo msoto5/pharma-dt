@@ -1,0 +1,194 @@
+
+services:
+  mongodb:
+    image: mongo:7
+    container_name: pharma-dt-mongo
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MONGO_INITDB_DATABASE: ${MONGO_DB_NAME:-pharma-dt}
+      MONGO_APP_USERNAME: ${MONGO_APP_USERNAME}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD}
+    volumes:
+      - mongo_data:/data/db
+      - ./mongo-init.js:/docker-entrypoint-initdb.d/init.js:ro
+    networks:
+      - pharma-internal
+    # C2 — MongoDB must NOT be exposed to host in production.
+    # Uncomment ONLY for local debugging:
+    # ports:
+    #   - "27017:27017"
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+        reservations:
+          cpus: "0.25"
+          memory: 128M
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')", "-u", "${MONGO_ROOT_USERNAME}", "-p", "${MONGO_ROOT_PASSWORD}", "--authenticationDatabase", "admin"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pharma-dt-api
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: 3000
+      MONGODB_URI: mongodb://${MONGO_APP_USERNAME}:${MONGO_APP_PASSWORD}@mongodb:27017/${MONGO_DB_NAME:-pharma-dt}?authSource=${MONGO_DB_NAME:-pharma-dt}
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-24h}
+      AUDIT_HMAC_KEY: ${AUDIT_HMAC_KEY}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080}
+      REQUIRE_TELEMETRY_SIGNATURES: ${REQUIRE_TELEMETRY_SIGNATURES:-false}
+    networks:
+      - pharma-internal
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+        reservations:
+          cpus: "0.25"
+          memory: 128M
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # ── Mosquitto MQTT Broker ──
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: pharma-dt-mosquitto
+    restart: unless-stopped
+    entrypoint: /mosquitto-init/entrypoint.sh
+    environment:
+      MQTT_NODERED_PASSWORD: ${MQTT_NODERED_PASSWORD}
+      MQTT_GATEWAY_PASSWORD: ${MQTT_GATEWAY_PASSWORD}
+    volumes:
+      - ./mosquitto/config/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/config/acl:/mosquitto/config/acl:ro
+      - ./mosquitto/entrypoint.sh:/mosquitto-init/entrypoint.sh:ro
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_log:/mosquitto/log
+    ports:
+      - "${MQTT_PORT:-1883}:1883"
+    networks:
+      - pharma-internal
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+        reservations:
+          cpus: "0.1"
+          memory: 32M
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_pub -h localhost -p 1883 -u nodered -P \"$MQTT_NODERED_PASSWORD\" -t 'pharma/healthcheck' -m 'ping' -q 0 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ── Node-RED IoT Flow Engine ──
+  nodered:
+    image: nodered/node-red:latest
+    container_name: pharma-dt-nodered
+    restart: unless-stopped
+    user: "0:0"
+    entrypoint: /data/entrypoint.sh
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      TZ: Europe/Paris
+      MQTT_NODERED_USERNAME: nodered
+      MQTT_NODERED_PASSWORD: ${MQTT_NODERED_PASSWORD}
+      API_BASE_URL: http://api:3000
+      NODERED_API_EMAIL: ${NODERED_API_EMAIL}
+      NODERED_API_PASSWORD: ${NODERED_API_PASSWORD}
+      NODERED_ENABLE_EDITOR: ${NODERED_ENABLE_EDITOR:-false}
+      NODERED_LOG_LEVEL: ${NODERED_LOG_LEVEL:-info}
+    volumes:
+      - ./nodered/flows.json:/data/flows.json
+      - ./nodered/settings.js:/data/settings.js:ro
+      - ./nodered/entrypoint.sh:/data/entrypoint.sh:ro
+      - nodered_data:/data/lib
+    ports:
+      - "${NODERED_PORT:-1880}:1880"
+    networks:
+      - pharma-internal
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+        reservations:
+          cpus: "0.25"
+          memory: 128M
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:1880/nr/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  # ── Frontend (React SPA via Nginx) ──
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: pharma-dt-frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-8080}:8080"
+    networks:
+      - pharma-internal
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+        reservations:
+          cpus: "0.1"
+          memory: 32M
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  pharma-internal:
+    driver: bridge
+
+volumes:
+  mongo_data:
+    driver: local
+  mosquitto_data:
+    driver: local
+  mosquitto_log:
+    driver: local
+  nodered_data:
+    driver: local

@@ -1,0 +1,316 @@
+[
+  {
+    "id": "pharma-flow-tab",
+    "type": "tab",
+    "label": "Pharma Telemetry Pipeline",
+    "disabled": false,
+    "info": "Receives MQTT telemetry from IoT gateways, validates payload, forwards to the REST API telemetry endpoint, and publishes alerts on constraint violations."
+  },
+
+  {
+    "id": "mqtt-broker-config",
+    "type": "mqtt-broker",
+    "name": "Mosquitto",
+    "broker": "mosquitto",
+    "port": "1883",
+    "clientid": "nodered-pharma",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true,
+    "credentials": {}
+  },
+
+  {
+    "id": "mqtt-in-telemetry",
+    "type": "mqtt in",
+    "z": "pharma-flow-tab",
+    "name": "MQTT Telemetry In",
+    "topic": "pharma/telemetry/+",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "mqtt-broker-config",
+    "nl": false,
+    "rap": true,
+    "rh": 0,
+    "inputs": 0,
+    "x": 130,
+    "y": 200,
+    "wires": [["validate-payload"]]
+  },
+
+  {
+    "id": "validate-payload",
+    "type": "function",
+    "z": "pharma-flow-tab",
+    "name": "Validate & Enrich",
+    "func": "// Extract productID from topic: pharma/telemetry/{productID}\nconst parts = msg.topic.split('/');\nconst productID = parts[2];\n\nif (!productID) {\n    node.error('Missing productID in MQTT topic', msg);\n    return null;\n}\n\nconst payload = msg.payload;\n\nif (!payload || !payload.deviceID) {\n    node.error('Missing deviceID in payload', msg);\n    return null;\n}\n\nif (payload.temperature === undefined && payload.humidity === undefined) {\n    node.error('Payload must include temperature and/or humidity', msg);\n    return null;\n}\n\n// Build telemetry body — pass through signature fields if present\nmsg.telemetryBody = {\n    productID: productID,\n    deviceID: payload.deviceID,\n    temperature: payload.temperature,\n    humidity: payload.humidity,\n    location: payload.location || undefined\n};\n\n// Gateway signature pass-through (single gateway signature + anti-replay)\nif (payload.signedPayload && payload.gatewaySignature && payload.gatewayAlgorithm) {\n    msg.telemetryBody.signedPayload = payload.signedPayload;\n    msg.telemetryBody.gatewaySignature = payload.gatewaySignature;\n    msg.telemetryBody.gatewayAlgorithm = payload.gatewayAlgorithm;\n    msg.telemetryBody.sequenceNumber = payload.sequenceNumber;\n    node.status({fill:'blue', shape:'dot', text:'signed'});\n} else {\n    node.status({fill:'grey', shape:'ring', text:'unsigned'});\n}\n\nmsg.productID = productID;\n\nreturn msg;",
+    "outputs": 1,
+    "timeout": "",
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 370,
+    "y": 200,
+    "wires": [["check-token"]]
+  },
+
+  {
+    "id": "check-token",
+    "type": "function",
+    "z": "pharma-flow-tab",
+    "name": "Check Token Cache",
+    "func": "// Check if we have a cached JWT token\nconst cache = flow.get('authCache') || {};\nconst now = Date.now();\nconst baseUrl = global.get('apiBaseUrl') || 'http://api:3000';\n\nif (cache.token && cache.expiresAt && now < cache.expiresAt) {\n    // Token is valid — send telemetry directly (output 1)\n    msg.payload = msg.telemetryBody;\n    msg.headers = {\n        'Content-Type': 'application/json',\n        'Authorization': 'Bearer ' + cache.token\n    };\n    msg.url = baseUrl + '/api/telemetry/update';\n    return [msg, null];\n}\n\n// Token expired or missing — need to login first (output 2)\nmsg.payload = {\n    email: env.get('NODERED_API_EMAIL'),\n    password: env.get('NODERED_API_PASSWORD')\n};\nmsg.headers = { 'Content-Type': 'application/json' };\nmsg.url = baseUrl + '/api/auth/login';\n\nreturn [null, msg];",
+    "outputs": 2,
+    "timeout": "",
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 580,
+    "y": 200,
+    "wires": [["send-telemetry"], ["login-request"]]
+  },
+
+  {
+    "id": "login-request",
+    "type": "http request",
+    "z": "pharma-flow-tab",
+    "name": "POST /api/auth/login",
+    "method": "POST",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 800,
+    "y": 280,
+    "wires": [["cache-token"]]
+  },
+
+  {
+    "id": "cache-token",
+    "type": "function",
+    "z": "pharma-flow-tab",
+    "name": "Cache Token & Restore",
+    "func": "if (!msg.payload || !msg.payload.token) {\n    node.error('Login failed: ' + JSON.stringify(msg.payload), msg);\n    return null;\n}\n\nconst token = msg.payload.token;\n\n// Cache token with 23h TTL (JWT is 24h)\nflow.set('authCache', {\n    token: token,\n    expiresAt: Date.now() + (23 * 60 * 60 * 1000)\n});\n\nnode.status({fill:'green', shape:'dot', text:'authenticated'});\n\n// Restore telemetry body\nconst baseUrl = global.get('apiBaseUrl') || 'http://api:3000';\nmsg.payload = msg.telemetryBody;\nmsg.headers = {\n    'Content-Type': 'application/json',\n    'Authorization': 'Bearer ' + token\n};\nmsg.url = baseUrl + '/api/telemetry/update';\n\nreturn msg;",
+    "outputs": 1,
+    "timeout": "",
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1030,
+    "y": 280,
+    "wires": [["send-telemetry"]]
+  },
+
+  {
+    "id": "send-telemetry",
+    "type": "http request",
+    "z": "pharma-flow-tab",
+    "name": "PUT /api/telemetry/update",
+    "method": "PUT",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 810,
+    "y": 380,
+    "wires": [["check-response"]]
+  },
+
+  {
+    "id": "check-response",
+    "type": "switch",
+    "z": "pharma-flow-tab",
+    "name": "Violation?",
+    "property": "payload.invalidated",
+    "propertyType": "msg",
+    "rules": [
+      { "t": "true" },
+      { "t": "else" }
+    ],
+    "checkall": "false",
+    "repair": false,
+    "outputs": 2,
+    "x": 1030,
+    "y": 380,
+    "wires": [["build-alert"], ["log-success"]]
+  },
+
+  {
+    "id": "build-alert",
+    "type": "function",
+    "z": "pharma-flow-tab",
+    "name": "Build Alert Payload",
+    "func": "const productID = msg.productID || msg.payload.medicine?.productID || 'unknown';\nconst violations = msg.payload.violations || [];\n\nmsg.topic = 'pharma/alerts/' + productID;\nmsg.payload = {\n    type: 'AUTO_INVALIDATION',\n    productID: productID,\n    violations: violations,\n    message: msg.payload.message || 'Telemetry violation detected',\n    timestamp: new Date().toISOString()\n};\n\nnode.status({fill:'red', shape:'ring', text:'ALERT: ' + productID});\nnode.warn('VIOLATION ALERT for ' + productID + ': ' + JSON.stringify(violations));\n\nreturn msg;",
+    "outputs": 1,
+    "timeout": "",
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1230,
+    "y": 340,
+    "wires": [["mqtt-out-alert", "log-alert"]]
+  },
+
+  {
+    "id": "mqtt-out-alert",
+    "type": "mqtt out",
+    "z": "pharma-flow-tab",
+    "name": "MQTT Alert Out",
+    "topic": "",
+    "qos": "1",
+    "retain": "false",
+    "respTopic": "",
+    "contentType": "application/json",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "mqtt-broker-config",
+    "x": 1440,
+    "y": 320,
+    "wires": []
+  },
+
+  {
+    "id": "log-alert",
+    "type": "debug",
+    "z": "pharma-flow-tab",
+    "name": "Log Alert",
+    "active": true,
+    "tosidebar": true,
+    "console": true,
+    "tostatus": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1430,
+    "y": 360,
+    "wires": []
+  },
+
+  {
+    "id": "log-success",
+    "type": "debug",
+    "z": "pharma-flow-tab",
+    "name": "Log OK",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "payload.message",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1210,
+    "y": 420,
+    "wires": []
+  },
+
+  {
+    "id": "inject-startup",
+    "type": "inject",
+    "z": "pharma-flow-tab",
+    "name": "Init on start",
+    "props": [
+      {
+        "p": "payload",
+        "v": "",
+        "vt": "date"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "2",
+    "topic": "",
+    "x": 140,
+    "y": 60,
+    "wires": [["init-globals"]]
+  },
+
+  {
+    "id": "init-globals",
+    "type": "function",
+    "z": "pharma-flow-tab",
+    "name": "Init Globals",
+    "func": "const url = env.get('API_BASE_URL') || 'http://api:3000';\nglobal.set('apiBaseUrl', url);\nnode.status({fill:'green', shape:'dot', text: url});\nnode.log('API base URL set to: ' + url);\nreturn null;",
+    "outputs": 1,
+    "timeout": "",
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 370,
+    "y": 60,
+    "wires": [[]]
+  },
+
+  {
+    "id": "health-in",
+    "type": "http in",
+    "z": "pharma-flow-tab",
+    "name": "GET /nr/health",
+    "url": "/health",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 140,
+    "y": 400,
+    "wires": [["health-payload"]]
+  },
+
+  {
+    "id": "health-response",
+    "type": "http response",
+    "z": "pharma-flow-tab",
+    "name": "200 OK",
+    "statusCode": "200",
+    "headers": { "content-type": "application/json" },
+    "x": 350,
+    "y": 400,
+    "wires": []
+  },
+
+  {
+    "id": "health-payload",
+    "type": "change",
+    "z": "pharma-flow-tab",
+    "name": "Set Health Body",
+    "rules": [
+      {
+        "t": "set",
+        "p": "payload",
+        "pt": "msg",
+        "to": "{\"status\":\"ok\",\"service\":\"nodered\"}",
+        "tot": "json"
+      }
+    ],
+    "action": "",
+    "property": "",
+    "from": "",
+    "to": "",
+    "reg": false,
+    "x": 140,
+    "y": 440,
+    "wires": [["health-response"]]
+  }
+]

@@ -1,0 +1,19 @@
+---
+title: IoT Telemetry Pipeline
+---
+%%{init: {'theme': 'default'}}%%
+graph LR
+    %% Main Pipeline
+    Sensor[Sensor] -- MQTT --> Mosquitto["Mosquitto<br/>(auth)"]
+    Mosquitto -- subscribe --> NodeRED["Node-RED<br/>(validate)"]
+    NodeRED -- REST --> API["API<br/>(verify)"]
+    API -- write --> MongoDB[(MongoDB)]
+
+    %% Branching Logic
+    API --> Breach{breach?}
+    API --> Audit[audit log]
+
+    %% Feedback Loop
+    Breach --> AutoInv[auto-invalidate]
+    AutoInv -- alert --> NodeRED
+    NodeRED -- publish --> Mosquitto

@@ -1,0 +1,19 @@
+# ═══════════════════════════════════════════════════════════
+# Mosquitto ACL — Pharma DT Platform
+# ═══════════════════════════════════════════════════════════
+
+# ── nodered service account ──
+# Can subscribe to all telemetry and publish alerts
+user nodered
+topic read pharma/telemetry/#
+topic write pharma/alerts/#
+topic read pharma/commands/#
+topic write pharma/healthcheck
+
+# ── gateway / IoT devices ──
+# Can publish telemetry and subscribe to alerts
+user gateway
+topic write pharma/telemetry/#
+topic read pharma/alerts/#
+
+# ── Default: deny everything not explicitly allowed ──
