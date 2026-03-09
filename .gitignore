@@ -9,6 +9,9 @@ dist/
 .env.local
 .env.production
 
+# Github workflow while repository is private
+.github/
+
 # Source maps
 *.js.map
 
@@ -25,10 +28,6 @@ Thumbs.db
 # Logs
 *.log
 npm-debug.log*
-# Environment (NEVER commit secrets)
-.env
-.env.local
-.env.production
 
 # IDE
 .vscode/
