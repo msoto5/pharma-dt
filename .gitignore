@@ -11,6 +11,7 @@ dist/
 
 # Github workflow while repository is private
 .github/
+junit.xml
 
 # Source maps
 *.js.map
