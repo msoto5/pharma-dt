@@ -1,0 +1,220 @@
+---
+title: Pharmaceutical Digital Twin - Asset Schema
+---
+%%{init: {'theme': 'default'}}%%
+classDiagram
+    direction TB
+
+    %% Core asset stored in MedicinePack model
+    class PharmaDigitalTwin {
+        <<Asset>>
+        +String productID
+        +String batchID
+        +String name
+        +String currentOwnerOrg
+        +CustodyRecord[] custodyChain
+        +GeoLocation location
+        +State currentState
+        +DateTime creationTimestamp
+        +DateTime expiryDate
+        +String[] attachedDeviceIDs
+        +EnvironmentConstraints constraints
+        +TelemetryViolation[] violations
+        +DigitalPassport passport
+        +String destinationOrg
+    }
+
+    class GeoLocation {
+        <<DataType>>
+        +Float lat
+        +Float lng
+        +String label
+    }
+
+    class State {
+        <<Enumeration>>
+        MANUFACTURED
+        DISTRIBUTION
+        WAREHOUSE
+        PHARMACY
+        PATIENT
+        INVALIDATED
+    }
+
+    class CustodyRecord {
+        <<DataType>>
+        +String ownerOrg
+        +DateTime timestamp
+        +Action action
+    }
+
+    class Action {
+        <<Enumeration>>
+        MANUFACTURED
+        SHIPPED
+        RECEIVED
+        PATIENT
+    }
+
+    class EnvironmentConstraints {
+        <<DataType>>
+        +Float minTemp
+        +Float maxTemp
+        +Float minHumidity
+        +Float maxHumidity
+    }
+
+    class TelemetryViolation {
+        <<DataType>>
+        +DateTime timestamp
+        +ViolationType type
+        +Float value
+        +String recordedByDevice
+    }
+
+    class ViolationType {
+        <<Enumeration>>
+        TEMP_BREACH
+        HUMIDITY_BREACH
+        UNAUTHORIZED_OPENING
+    }
+
+    class DigitalPassport {
+        <<DataType>>
+        +String imageHash
+        +String qualityCertHash
+        +String rawTelemetryHash
+        +String gmpCertificateHash
+    }
+
+    %% IoT gateway registry (IoTDevice model)
+    class IoTDevice {
+        <<Asset>>
+        +String deviceID
+        +DeviceType deviceType
+        +String ownerOrg
+        +DeviceStatus status
+        +DateTime calibrationDate
+        +String publicKey
+        +KeyAlgorithm keyAlgorithm
+        +String registeredBy
+        +SensorManifest[] sensorManifest
+        +DateTime lastSeenAt
+        +Number lastSequenceNumber
+        +Object metadata
+        +String suspendedReason
+        +String revokedReason
+    }
+
+    class SensorManifest {
+        <<DataType>>
+        +String sensorID
+        +String type
+        +String interface
+    }
+
+    class DeviceType {
+        <<Enumeration>>
+        TEMPERATURE
+        HUMIDITY
+        SHOCK
+        GPS
+    }
+
+    class DeviceStatus {
+        <<Enumeration>>
+        REGISTERED
+        ACTIVE
+        SUSPENDED
+        REVOKED
+    }
+
+    class KeyAlgorithm {
+        <<Enumeration>>
+        Ed25519
+        ECDSA_P256
+    }
+
+    %% Telemetry request signature fields (validated in updateTelemetrySchema)
+    class GatewaySignatureBundle {
+        <<DataType>>
+        +String signedPayload
+        +String gatewaySignature
+        +KeyAlgorithm gatewayAlgorithm
+        +Int sequenceNumber
+    }
+
+    %% Participant registry (Participant model)
+    class Participant {
+        <<Asset>>
+        +String email
+        +String passwordHash
+        +Role role
+        +String organizationName
+        +String licenseNumber
+        +ParticipantStatus status
+    }
+
+    class Role {
+        <<Enumeration>>
+        REGULATOR
+        MANUFACTURER
+        LOGISTICS
+        PHARMACY
+    }
+
+    class ParticipantStatus {
+        <<Enumeration>>
+        PENDING
+        APPROVED
+        REJECTED
+    }
+
+    %% Immutable hash-chained audit trail (AuditLog model)
+    class AuditLog {
+        <<Asset>>
+        +String productID
+        +String action
+        +String performedBy
+        +String organizationName
+        +String previousState
+        +String newState
+        +Object payload
+        +DateTime timestamp
+        +String previousHash
+        +String currentHash
+    }
+
+    %% Relationships
+    PharmaDigitalTwin "1" *-- "1" State : currentState
+    PharmaDigitalTwin "1" *-- "0..*" CustodyRecord : custodyChain
+    PharmaDigitalTwin "1" *-- "1" EnvironmentConstraints : constraints
+    PharmaDigitalTwin "1" *-- "0..*" TelemetryViolation : violations
+    PharmaDigitalTwin "1" *-- "1" DigitalPassport : passport
+    PharmaDigitalTwin "0..1" *-- "0..1" GeoLocation : location
+
+    CustodyRecord "1" *-- "1" Action : action
+    TelemetryViolation "1" *-- "1" ViolationType : type
+
+    IoTDevice "1" *-- "1" DeviceType : deviceType
+    IoTDevice "1" *-- "1" DeviceStatus : status
+    IoTDevice "1" *-- "1" KeyAlgorithm : keyAlgorithm
+    IoTDevice "1" *-- "0..*" SensorManifest : sensorManifest
+
+    GatewaySignatureBundle "1" *-- "1" KeyAlgorithm : gatewayAlgorithm
+
+    Participant "1" *-- "1" Role : role
+    Participant "1" *-- "1" ParticipantStatus : status
+
+    %% Associations
+    PharmaDigitalTwin "1" o-- "0..*" IoTDevice : monitors
+    PharmaDigitalTwin "*" ..> "1" Participant : currentOwnerOrg string
+    IoTDevice "*" -- "1" Participant : ownedBy
+    IoTDevice "1" ..> "0..*" GatewaySignatureBundle : signs
+    AuditLog "*" ..> "1" PharmaDigitalTwin : productID
+
+    %% Notes
+    %% note for PharmaDigitalTwin "Maps to src/models/MedicinePack.ts"
+    %% note for Participant "passwordHash is stored but excluded from default query output"
+    %% note for GatewaySignatureBundle "Current implementation verifies gateway-only signatures (no entity countersignature)"
+    %% note for IoTDevice "Anti-replay uses lastSequenceNumber; accepted sequenceNumber must increase"

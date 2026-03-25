@@ -49,3 +49,5 @@ npm-debug.log*
 coverage/
 # Sensor signing keys (generated at runtime)
 .sensor-keys/
+
+old_doc/
