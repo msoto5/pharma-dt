@@ -24,6 +24,16 @@ export const deliverToPatientSchema = z.object({
   productID: z.string().min(1, 'productID required'),
 });
 
+export const getCustodyByProductSchema = z.object({
+  productID: z.string().min(1, 'productID required'),
+});
+
+export const dispenseProductSchema = z.object({
+  productID: z.string().min(1, 'productID required'),
+});
+
 export type TransferCustodyInput = z.infer<typeof transferCustodySchema>;
 export type ReceiveAtPharmacyInput = z.infer<typeof receiveAtPharmacySchema>;
 export type DeliverToPatientInput = z.infer<typeof deliverToPatientSchema>;
+export type GetCustodyByProductInput = z.infer<typeof getCustodyByProductSchema>;
+export type DispenseProductInput = z.infer<typeof dispenseProductSchema>;

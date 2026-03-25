@@ -3,7 +3,9 @@ import cors from 'cors';
 import helmet from 'helmet';
 import mongoSanitize from 'express-mongo-sanitize';
 import rateLimit from 'express-rate-limit';
+import swaggerUi from 'swagger-ui-express';
 import { config } from './config';
+import { openApiDocument } from './docs/openapi';
 
 // Route imports
 import authRoutes from './routes/auth';
@@ -73,6 +75,12 @@ const telemetryLimiter = isTest
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
+
+// Runtime-generated OpenAPI documentation
+app.get('/api/docs.json', (_req, res) => {
+  res.json(openApiDocument);
+});
+app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
 // ── API Routes ──
 app.use('/api/auth', authLimiter, authRoutes);

@@ -40,6 +40,7 @@ export interface AuthContextType {
   user: Participant | null;
   isAuthenticated: boolean;
   role: Role | null;
+  isVerified: boolean;
   login: (token: string, user: Participant) => void;
   logout: () => void;
 }
@@ -74,6 +75,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     user: state.user,
     isAuthenticated: state.isAuthenticated,
     role: state.user?.role ?? null,
+    isVerified: state.user?.status === 'APPROVED' || !state.user?.status,
     login,
     logout,
   };

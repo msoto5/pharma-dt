@@ -6,6 +6,8 @@ import {
   transferCustody,
   receiveAtPharmacy,
   deliverToPatient,
+  getCustodyByProduct,
+  dispenseProduct,
 } from '../controllers/custodyController';
 
 const router = Router();
@@ -32,6 +34,20 @@ router.put(
   authenticate,
   authorize(Role.PHARMACY),
   deliverToPatient
+);
+
+// POST /api/custody/dispense — PHARMACY
+router.post(
+  '/dispense',
+  authenticate,
+  authorize(Role.PHARMACY),
+  dispenseProduct
+);
+
+// GET /api/custody/:productID — any authenticated role
+router.get(
+  '/:productID',
+  getCustodyByProduct
 );
 
 export default router;

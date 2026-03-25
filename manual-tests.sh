@@ -449,6 +449,25 @@ curl -s -X PUT http://localhost:3000/api/custody/receive-at-pharmacy \
   }' | jq
 
 
+pause "9.5. Check Custody by ProductID"
+
+# ── 9.5a. Pharmacy checks custody status ──
+{ set +x; } 2>/dev/null
+echo "9.5a. Pharmacy checks custody status"
+echo "-> Expected: 200 with ONLY {productID,currentOwnerOrg,currentState}"
+{ set -x; }
+curl -s http://localhost:3000/api/custody/GTIN-0001-SN-001 \
+  | jq
+
+# ── 9.5b. Regulator checks custody status ──
+{ set +x; } 2>/dev/null
+echo "9.5b. Anonymous checks custody status (no identification)"
+echo "-> Expected: 200 with ONLY {productID,currentOwnerOrg,currentState}"
+{ set -x; }
+curl -s http://localhost:3000/api/custody/GTIN-0001-SN-001 \
+  | jq
+
+
 pause "10. Deliver to Patient PHARMACY -> PATIENT"
 
 # ── 10a. Pharmacist delivers to patient ──
@@ -462,6 +481,83 @@ curl -s -X PUT http://localhost:3000/api/custody/deliver-to-patient \
   -d '{
     "productID": "GTIN-0001-SN-001"
   }' | jq
+
+
+pause "10.5. Dispense Product (New Endpoint)"
+
+# ── 10.5a. Create second medicine for dispense flow ──
+{ set +x; } 2>/dev/null
+echo "10.5a. Create second medicine for dispense endpoint test"
+echo "-> Expected: 201"
+{ set -x; }
+curl -s -X POST http://localhost:3000/api/medicine/init \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $MFG_TOKEN" \
+  -d '{
+    "productID": "GTIN-0001-SN-002",
+    "batchID": "BATCH-2026-A",
+    "name": "Amoxicillin 500mg - Dispense Test",
+    "expiryDate": "2027-06-30T00:00:00.000Z",
+    "constraints": { "minTemp": 2, "maxTemp": 25, "minHumidity": 30, "maxHumidity": 65 }
+  }' | jq
+
+# ── 10.5b. Move second medicine to PHARMACY ──
+{ set +x; } 2>/dev/null
+echo "10.5b. Move GTIN-0001-SN-002 through chain to PHARMACY"
+echo "-> Expected: 200 for all three transitions"
+{ set -x; }
+curl -s -X PUT http://localhost:3000/api/custody/transfer \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $MFG_TOKEN" \
+  -d '{
+    "productID": "GTIN-0001-SN-002",
+    "newOwnerOrg": "LogiTrans"
+  }' | jq
+curl -s -X PUT http://localhost:3000/api/custody/transfer \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $LOG_TOKEN" \
+  -d '{
+    "productID": "GTIN-0001-SN-002",
+    "newOwnerOrg": "WarehouseCo"
+  }' | jq
+curl -s -X PUT http://localhost:3000/api/custody/receive-at-pharmacy \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $PHARM_TOKEN" \
+  -d '{
+    "productID": "GTIN-0001-SN-002"
+  }' | jq
+
+# ── 10.5c. Pharmacy dispenses via new endpoint ──
+{ set +x; } 2>/dev/null
+echo "10.5c. Pharmacy dispenses GTIN-0001-SN-002 via /api/custody/dispense"
+echo "-> Expected: 200, state = PATIENT"
+{ set -x; }
+curl -s -X POST http://localhost:3000/api/custody/dispense \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $PHARM_TOKEN" \
+  -d '{
+    "productID": "GTIN-0001-SN-002"
+  }' | jq
+
+# ── 10.5d. Non-PHARMACY role tries to dispense (should fail) ──
+{ set +x; } 2>/dev/null
+echo "10.5d. LOGISTICS tries to dispense (wrong role)"
+echo "-> Expected: 403 Forbidden"
+{ set -x; }
+curl -s -X POST http://localhost:3000/api/custody/dispense \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $LOG_TOKEN" \
+  -d '{
+    "productID": "GTIN-0001-SN-002"
+  }' | jq
+
+# ── 10.5e. Verify custody status after dispense ──
+{ set +x; } 2>/dev/null
+echo "10.5e. Check custody status for dispensed product"
+echo "-> Expected: 200 with ONLY {productID,currentOwnerOrg,currentState}; currentState = PATIENT"
+{ set -x; }
+curl -s http://localhost:3000/api/custody/GTIN-0001-SN-002 \
+  | jq
 
 
 pause "11. Query Provenance"

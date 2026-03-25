@@ -107,6 +107,7 @@ export interface Participant {
   email: string;
   role: Role;
   organizationName: string;
+  status?: 'PENDING' | 'APPROVED' | 'REJECTED';
 }
 
 export interface AuditEntry {
@@ -139,6 +140,12 @@ export interface AuthResponse {
 export interface MedicineResponse {
   message: string;
   medicine: MedicinePack;
+}
+
+export interface CustodyStatusResponse {
+  productID: string;
+  currentOwnerOrg: string;
+  currentState: State;
 }
 
 export interface TelemetryResponse {

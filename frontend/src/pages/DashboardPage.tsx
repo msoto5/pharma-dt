@@ -23,6 +23,13 @@ interface QuickAction {
 
 const QUICK_ACTIONS: QuickAction[] = [
   {
+    label: 'Custody Status',
+    path: '/custody-status',
+    icon: MagnifyingGlassIcon,
+    color: 'bg-cyan-50 text-cyan-700 hover:bg-cyan-100',
+    roles: [Role.MANUFACTURER, Role.LOGISTICS, Role.PHARMACY, Role.REGULATOR],
+  },
+  {
     label: 'Create Medicine',
     path: '/medicines/new',
     icon: PlusIcon,
@@ -58,6 +65,13 @@ const QUICK_ACTIONS: QuickAction[] = [
     roles: [Role.PHARMACY],
   },
   {
+    label: 'Dispense Product',
+    path: '/dispense',
+    icon: DocumentTextIcon,
+    color: 'bg-violet-50 text-violet-700 hover:bg-violet-100',
+    roles: [Role.PHARMACY],
+  },
+  {
     label: 'Recall / Invalidate',
     path: '/recall',
     icon: ExclamationTriangleIcon,
@@ -67,7 +81,7 @@ const QUICK_ACTIONS: QuickAction[] = [
 ];
 
 export default function DashboardPage() {
-  const { user, role } = useAuth();
+  const { user, role, isVerified } = useAuth();
   const navigate = useNavigate();
   const [searchInput, setSearchInput] = useState('');
 
@@ -92,6 +106,11 @@ export default function DashboardPage() {
         </h1>
         <p className="mt-1 text-sm text-slate-500">
           Logged in as <span className="font-medium">{role}</span> — {user.email}
+          {!isVerified && (
+            <span className="ml-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+              Account pending verification
+            </span>
+          )}
         </p>
       </div>
 

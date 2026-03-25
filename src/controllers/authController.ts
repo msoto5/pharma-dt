@@ -58,21 +58,7 @@ export async function register(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // C4 — If pending, don't issue a token
-    if (status === ParticipantStatus.PENDING) {
-      res.status(201).json({
-        message: 'Registration submitted — awaiting admin approval',
-        participant: {
-          id: participant._id,
-          email: participant.email,
-          role: participant.role,
-          organizationName: participant.organizationName,
-          status: participant.status,
-        },
-      });
-      return;
-    }
-
+    // Always issue a token — verification status is informational, not blocking
     const payload: JwtPayload = {
       id: participant._id.toString(),
       role: participant.role,
@@ -82,13 +68,16 @@ export async function register(req: Request, res: Response): Promise<void> {
     const token = jwt.sign(payload, config.jwtSecret, signOptions);
 
     res.status(201).json({
-      message: 'Participant registered successfully',
+      message: status === ParticipantStatus.PENDING
+        ? 'Registration submitted — awaiting admin approval'
+        : 'Participant registered successfully',
       token,
       participant: {
         id: participant._id,
         email: participant.email,
         role: participant.role,
         organizationName: participant.organizationName,
+        status: participant.status,
       },
     });
   } catch (error) {
@@ -119,12 +108,7 @@ export async function login(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    // C4 — Reject non-approved users
-    if (participant.status !== ParticipantStatus.APPROVED) {
-      res.status(403).json({ error: 'Account not yet approved' });
-      return;
-    }
-
+    // Always issue a token — verification status is informational, not blocking
     const payload: JwtPayload = {
       id: participant._id.toString(),
       role: participant.role,
@@ -141,6 +125,7 @@ export async function login(req: Request, res: Response): Promise<void> {
         email: participant.email,
         role: participant.role,
         organizationName: participant.organizationName,
+        status: participant.status,
       },
     });
   } catch (error) {

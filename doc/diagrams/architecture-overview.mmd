@@ -3,14 +3,18 @@ title: Architecture Overview
 ---
 %%{init: {'theme': 'default'}}%%
 flowchart LR
-    subgraph Docker["Docker Network (pharma-internal)"]
-        Frontend["Frontend<br/>React 19<br/>Vite 7<br/>Tailwind"] --> Nginx["Nginx<br/>:80/:8080<br/>reverse proxy"]
-        Nginx --> REST["REST API<br/>Express<br/>:3000"]
-        REST --> Mongo["MongoDB 7<br/>:27017"]
-        
-        Mosquitto["Eclipse<br/>Mosquitto 2<br/>MQTT :1883<br/>Auth + ACL"] <--> NodeRED["Node-RED<br/>MQTT-to-REST bridge<br/>Auto-login + token cache<br/>Alert routing"]
-        
-        REST --- NodeRED
+    subgraph Docker["Docker Network"]
+        Frontend["**Frontend Container**<br/>Nginx (unprivileged) :8080<br/>Serves React 19/Vite 7 build"]
+        API["**REST API**<br/>Express :3000"]
+        Mongo["**MongoDB 7**<br/>(*Future blockchain*)"]
+        Mosquitto["Eclipse **Mosquitto** 2<br/>**MQTT** :1883"]
+        NodeRED["**Node-RED** :1880<br/>MQTT-to-REST bridge<br/>"]
+
+        Frontend --> API
+        API --> Mongo
+        NodeRED --> API
+        NodeRED <--> Mosquitto
     end
 
-    IoTSensors["IoT Sensors<br/>(sensor_sim)<br/>MQTT publish"] --- Mosquitto
+    IoTGateways["IoT Gateways / Sensors<br/>MQTT publishers"] --> Mosquitto
+    Users["Web Users / Operators"] --> Frontend

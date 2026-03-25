@@ -1,0 +1,43 @@
+---
+title: Archiecture Overview - Node-RED and MQTT integration
+---
+%%{init: {'theme': 'default'}}%%
+flowchart LR
+    %% Professional styling classes
+    classDef envBox fill:#fcfcfc,stroke:#555,stroke-width:2px,stroke-dasharray: 5 5
+    classDef sensor fill:#f9f9eb,stroke:#b1b165,stroke-width:2px
+    classDef gateway fill:#e2f0d9,stroke:#7eb668,stroke-width:2px
+    classDef broker fill:#fff2cc,stroke:#d6b656,stroke-width:2px
+    classDef bridge fill:#f8cecc,stroke:#b85450,stroke-width:2px
+    classDef api fill:#e1d5e7,stroke:#9673a6,stroke-width:2px
+    classDef db fill:#dae8fc,stroke:#6c8ebf,stroke-width:2px
+
+    subgraph PW ["PHYSICAL WORLD (Warehouse / Truck)"]
+        direction TB
+        TS([Temp Sensor]):::sensor
+        HS([Hum Sensor]):::sensor
+        GPS([GPS Module]):::sensor
+        GW["GATEWAY<br/>(Raspberry Pi / PLC)<br/><hr/><i>Has: private key + signs</i>"]:::gateway
+        
+        TS --> GW
+        HS -->|"I2C / BLE / Wire"| GW
+        GPS --> GW
+    end
+
+    subgraph DS ["DOCKER STACK"]
+        direction TB
+        MQ["MOSQUITTO<br/>(broker)"]:::broker
+        NR["NODE-RED<br/>(bridge)"]:::bridge
+        API["REST API<br/>(Express)<br/><hr/><i>Verifies sig</i>"]:::api
+        DB[("MongoDB<br/><hr/><i>Future Blockchain</i>")]:::db
+
+        MQ --> NR
+        NR -->|"HTTP"| API
+        API --> DB
+    end
+
+    %% Network Connection
+    GW == "MQTT<br/>port 1883" ==> MQ
+
+    %% Apply container styling
+    class PW,DS envBox;

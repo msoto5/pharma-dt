@@ -17,12 +17,15 @@ import MedicineDetailPage from './pages/MedicineDetailPage';
 import TransferPage from './pages/TransferPage';
 import ReceivePage from './pages/ReceivePage';
 import DeliverPage from './pages/DeliverPage';
+import DispensePage from './pages/DispensePage';
+import CustodyStatusPage from './pages/CustodyStatusPage';
 import TelemetryPage from './pages/TelemetryPage';
 import RecallPage from './pages/RecallPage';
 import ProvenancePage from './pages/ProvenancePage';
 import GatewayListPage from './pages/GatewayListPage';
 import GatewayRegisterPage from './pages/GatewayRegisterPage';
 import NotFoundPage from './pages/NotFoundPage';
+import { useAuth } from './hooks/useAuth';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -44,6 +47,29 @@ function AuthenticatedLayout() {
   );
 }
 
+function PublicCustodyStatusLayout() {
+  const { isAuthenticated } = useAuth();
+
+  if (isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <Navbar />
+        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+          <CustodyStatusPage />
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        <CustodyStatusPage />
+      </main>
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
@@ -54,6 +80,7 @@ export default function App() {
             {/* Public routes */}
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/custody-status" element={<PublicCustodyStatusLayout />} />
 
             {/* Authenticated routes */}
             <Route
@@ -95,6 +122,14 @@ export default function App() {
                 element={
                   <ProtectedRoute roles={[Role.PHARMACY]}>
                     <DeliverPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/dispense"
+                element={
+                  <ProtectedRoute roles={[Role.PHARMACY]}>
+                    <DispensePage />
                   </ProtectedRoute>
                 }
               />

@@ -94,6 +94,23 @@ async function createMedicine(productID = 'GTIN-001-SN-001') {
     });
 }
 
+// ─── Helper: move medicine to PHARMACY state ───
+async function moveToPharmacy(productID = 'GTIN-001-SN-001') {
+  await createMedicine(productID);
+  await request(app)
+    .put('/api/custody/transfer')
+    .set('Authorization', `Bearer ${mfgToken}`)
+    .send({ productID, newOwnerOrg: 'LogiCorp' });
+  await request(app)
+    .put('/api/custody/transfer')
+    .set('Authorization', `Bearer ${logToken}`)
+    .send({ productID, newOwnerOrg: 'WarehouseCo' });
+  await request(app)
+    .put('/api/custody/receive-at-pharmacy')
+    .set('Authorization', `Bearer ${pharmaToken}`)
+    .send({ productID });
+}
+
 // ─── Helper: register & activate a device ───
 async function registerAndActivateDevice(
   token: string,
@@ -674,6 +691,68 @@ describe('PUT /api/custody/deliver-to-patient', () => {
       .send({ productID: 'GTIN-001-SN-001' });
 
     expect(res.status).toBe(403); // Not the owner (PharmaCorp is mfg owner)
+  });
+});
+
+// ════════════════════════════════════════════
+// STEP 10b: GetCustodyByProduct
+// ════════════════════════════════════════════
+describe('GET /api/custody/:productID', () => {
+  it('should return public minimal custody status without authentication', async () => {
+    await createMedicine();
+
+    const res = await request(app)
+      .get('/api/custody/GTIN-001-SN-001');
+
+    expect(res.status).toBe(200);
+    expect(res.body.productID).toBe('GTIN-001-SN-001');
+    expect(res.body.currentOwnerOrg).toBe('PharmaCorp');
+    expect(res.body.currentState).toBe('MANUFACTURED');
+    expect(res.body.destinationOrg).toBeUndefined();
+    expect(res.body.location).toBeUndefined();
+    expect(res.body.latestCustody).toBeUndefined();
+    expect(res.body.custodyChain).toBeUndefined();
+  });
+
+  it('should return 404 for unknown product', async () => {
+    await createMedicine();
+
+    const res = await request(app)
+      .get('/api/custody/NONEXISTENT');
+
+    expect(res.status).toBe(404);
+  });
+});
+
+// ════════════════════════════════════════════
+// STEP 10c: DispenseProduct
+// ════════════════════════════════════════════
+describe('POST /api/custody/dispense', () => {
+  it('should update custody upon dispensation (PHARMACY → PATIENT)', async () => {
+    await moveToPharmacy();
+
+    const res = await request(app)
+      .post('/api/custody/dispense')
+      .set('Authorization', `Bearer ${pharmaToken}`)
+      .send({ productID: 'GTIN-001-SN-001' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.medicine.currentState).toBe('PATIENT');
+    expect(res.body.message).toContain('terminal');
+
+    const audit = await AuditLog.findOne({ productID: 'GTIN-001-SN-001', action: 'DispenseProduct' });
+    expect(audit).toBeTruthy();
+  });
+
+  it('should reject non-PHARMACY role', async () => {
+    await moveToPharmacy();
+
+    const res = await request(app)
+      .post('/api/custody/dispense')
+      .set('Authorization', `Bearer ${logToken}`)
+      .send({ productID: 'GTIN-001-SN-001' });
+
+    expect(res.status).toBe(403);
   });
 });
 
